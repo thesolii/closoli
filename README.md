@@ -22,24 +22,34 @@ npm start
 
 ## Features
 
-- Smooth, human-proportioned 3D mannequin with an intentionally blank head: no eyes, nose, mouth, or facial textures.
-- Gender-based proportions, six skin tones, four hairstyles, eight hair colors, and an adjustable body-size slider.
-- Dimensional fitted clothing, including tees, knitwear, hoodie, denim, trousers, shorts, skirt, sneakers, and boots.
-- Procedural cotton, knit, denim, leather, and hair bump textures; garment hems, seams, pockets, and laces.
+- Continuous, human-proportioned 3D mannequin with a smooth faceless head and blended shoulders, neck, hips, and limbs.
+- Glossy porcelain-white and obsidian-black finishes, three body forms, and an adjustable body-size slider.
+- Dark purple studio, animated stardust, illuminated display platform, and reduced-motion support.
+- 45 wearable pieces: tees, cropped knits, satin shirts, biker jackets, hoodies, denim, cargos, wide-leg trousers, shorts, mini/midi skirts, sneakers, boots, heels, loafers, and accessories.
+- Procedural cotton, knit, denim, and leather textures, plus satin and metallic materials; garment hems, seams, pockets, and laces.
 - Physically based materials, studio environment lighting, rim lights, and shadows.
 - Drag to orbit through a full 360 degrees; scroll or pinch to zoom; use arrow buttons to rotate in 45-degree increments.
 - Catalog thumbnails rendered from the same 3D garment geometry used on the character.
+- Toggle between the bare mannequin and its outfit, or switch to a closer detail view.
+- Import self-contained, uncompressed `.glb` models locally, preserving their original geometry and materials, with automatic centering and scale normalization.
 - Search, favorites, randomization, reset, expanded preview (Escape to close), saved looks, and transparent PNG export.
 - Saved looks include a small rendered thumbnail and persist in browser local storage. Existing 2D-era settings can be reopened in 3D.
 
 ## Implementation
 
-- `src/lib/character.ts`: character types, swatches, and clothing catalog.
-- `src/components/studio-3d.tsx`: Three.js scene, continuous lofted body and clothing geometry, materials, thumbnail rendering, orbit controls, and cleanup.
+- `src/pages/character.ts`: character types, swatches, and clothing catalog.
+- `src/pages/mannequin-geometry.ts`: cached implicit body surfaces with smoothly blended anatomical forms.
+- `src/components/studio-3d.tsx`: Three.js scene, fitted clothing geometry, materials, GLB import, thumbnail rendering, orbit controls, and cleanup.
 - `src/app/page.tsx`: creator UI, local storage, wardrobe, and image export.
 - `src/app/globals.css`: responsive studio interface.
 
-Models and fabric textures are generated locally in code; there are no remote model or texture requests, API keys, or paid asset dependencies. These are procedural mannequin meshes with textured clothing, not scanned humans or cloth-simulation assets. Garments follow the same proportion profiles as the body. For production fashion-grade photorealism, replace the procedural geometry with authored, rigged GLB body and clothing assets sharing a skeleton and body morph targets.
+Built-in models and fabric textures are generated locally in code, with no API keys or paid asset dependencies. The built-in forms approximate retail mannequins; they are not scans of the reference photograph. Garments follow the same proportion profiles as the studio body. Production fashion-grade photorealism requires authored or scanned body and clothing assets.
+
+## Importing a detailed mannequin
+
+Use **Import .glb model** in the mannequin panel. Choose a self-contained, uncompressed GLB with embedded geometry and textures. The studio preserves its original materials, centers it, and fits its height to the display platform. Imported files stay in memory for the current session and can be exported as PNG images.
+
+The built-in wardrobe fits the studio forms. Selecting a wardrobe piece while previewing an imported model returns to the studio mannequin. Saved looks use studio mannequins; custom model files are not stored in local storage. A photograph alone cannot supply the original 3D geometry: use the source GLB to reproduce a particular mannequin exactly.
 
 The main preview uses a single WebGL renderer. Catalog images are rendered once through the same renderer and color pipeline, and saved characters use image thumbnails rather than extra WebGL contexts. Rendering is on demand. Geometry, materials, textures, controls, observers, and the renderer are disposed on unmount.
 
