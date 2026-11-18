@@ -1,7 +1,20 @@
 "use client";
 
-import type { Category, Character, ModelSource, SavedCharacter } from "@/types/api.type";
-import { categories, clothes, finishes, finishForGender, hairs, hairstyles, initial } from "@/components/character";
+import type {
+  Category,
+  Character,
+  ModelSource,
+  SavedCharacter,
+} from "@/types/api.type";
+import {
+  hairs,
+  initial,
+  clothes,
+  finishes,
+  hairstyles,
+  categories,
+  finishForGender,
+} from "@/components/character";
 import { useEffect, useState } from "react";
 
 export default function useHome() {
@@ -182,19 +195,36 @@ export default function useHome() {
   }, [zoom]);
 
   return {
-    zoom, setZoom,
-    search, setSearch,
-    notice, setNotice,
-    rotation, setRotation,
-    portrait, setPortrait,
-    tab, setTab,
-    saved, setSaved,
-    favorites, setFavorites,
-    onlyFavorites, setOnlyFavorites,
-    category, setCategory,
-    character, setCharacter,
-    catalog, setCatalog,
-    modelSource, setModelSource,
-    update, randomize, saveLook, exportLook, filtered,
+    tab,
+    zoom,
+    saved,
+    update,
+    search,
+    notice,
+    setTab,
+    setZoom,
+    catalog,
+    rotation,
+    portrait,
+    category,
+    saveLook,
+    filtered,
+    setSaved,
+    setSearch,
+    setNotice,
+    randomize,
+    favorites,
+    character,
+    exportLook,
+    setCatalog,
+    setCategory,
+    setPortrait,
+    setRotation,
+    modelSource,
+    setCharacter,
+    setFavorites,
+    onlyFavorites,
+    setModelSource,
+    setOnlyFavorites,
   };
 }

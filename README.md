@@ -20,6 +20,21 @@ npm run build
 npm start
 ```
 
+## Cloudflare deployment
+
+The studio runs in the browser and can be deployed as static assets, without a Next.js server.
+
+For **Cloudflare Workers Builds**, use:
+
+- Build command: `npm run build:cloudflare`
+- Deploy command: `npx wrangler deploy`
+
+`wrangler.jsonc` points Cloudflare to the exported `out/` directory and also runs the static build when deploying directly with `npx wrangler deploy`.
+
+For **Cloudflare Pages**, use build command `npm run build:cloudflare` and build output directory `out`.
+
+`npm run build` and `npm start` remain available for Node.js hosting. The Cloudflare build uses Next.js static export; do not use `.next` as the static deployment directory.
+
 ## Features
 
 - Continuous, human-proportioned 3D mannequin with a smooth faceless head and blended shoulders, neck, hips, and limbs.

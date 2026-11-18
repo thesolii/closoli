@@ -300,6 +300,14 @@ export default function useStudio({
       sleeveless = item.style === "tank";
     const ease = item.style === "tee" || sleeveless || cropped ? 0.018 : 0.034;
     const profile = torso(female, ease).filter((p) => !cropped || p.y > 1.1);
+    // Full-length tops sit over the waistband and raised pocket seams.
+    // Leave clearance around the whole hip ellipse, including the back.
+    if (!cropped) {
+      profile[0].rx = Math.max(profile[0].rx, 0.203 + female * 0.022);
+      profile[0].rz = Math.max(profile[0].rz, 0.145);
+      profile[1].rx = Math.max(profile[1].rx, 0.185);
+      profile[1].rz = Math.max(profile[1].rz, 0.13);
+    }
     if (sleeveless)
       profile[profile.length - 2] = { y: 1.458, rx: 0.13, rz: 0.09 };
     mesh(group, sculptTorso(female, profile), material);

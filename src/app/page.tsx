@@ -44,20 +44,37 @@ const Studio3D = dynamic(() => import("@/components/Studio3D"), {
 
 export default function Home() {
   const {
-    zoom, setZoom,
-    search, setSearch,
-    notice, setNotice,
-    rotation, setRotation,
-    portrait, setPortrait,
-    tab, setTab,
-    saved, setSaved,
-    favorites, setFavorites,
-    onlyFavorites, setOnlyFavorites,
-    category, setCategory,
-    character, setCharacter,
-    catalog, setCatalog,
-    modelSource, setModelSource,
-    update, randomize, saveLook, exportLook, filtered,
+    tab,
+    zoom,
+    saved,
+    update,
+    search,
+    notice,
+    setTab,
+    setZoom,
+    catalog,
+    rotation,
+    portrait,
+    category,
+    saveLook,
+    filtered,
+    setSaved,
+    setSearch,
+    setNotice,
+    randomize,
+    favorites,
+    character,
+    exportLook,
+    setCatalog,
+    setCategory,
+    setPortrait,
+    setRotation,
+    modelSource,
+    setCharacter,
+    setFavorites,
+    onlyFavorites,
+    setModelSource,
+    setOnlyFavorites,
   } = useHome();
 
   return (
@@ -331,79 +348,6 @@ export default function Home() {
                       <span>Fuller</span>
                     </div>
                   </fieldset>
-                  <div className="mannequin-note">
-                    <Diamond size={16} />
-                    <p>
-                      Pure form. No face.
-                      <br />
-                      <span>Choose a style to make it yours.</span>
-                    </p>
-                  </div>
-                  <div className="model-import">
-                    <div className="import-heading">
-                      <Upload size={15} />
-                      <strong>Your own 3D mannequin</strong>
-                    </div>
-                    <p>
-                      Import a detailed .glb model with its original geometry
-                      and materials.
-                    </p>
-                    <label
-                      className="import-button"
-                      tabIndex={0}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter" || event.key === " ") {
-                          event.preventDefault();
-                          event.currentTarget.querySelector("input")?.click();
-                        }
-                      }}
-                    >
-                      <Upload size={13} />
-                      Import .glb model
-                      <input
-                        type="file"
-                        accept=".glb"
-                        aria-label="Import 3D mannequin model"
-                        onChange={async (event) => {
-                          const file = event.target.files?.[0];
-                          event.target.value = "";
-                          if (!file) return;
-                          if (!file.name.toLowerCase().endsWith(".glb")) {
-                            setNotice("Choose a .glb 3D model file.");
-                            return;
-                          }
-                          try {
-                            setModelSource({
-                              name: file.name,
-                              data: await file.arrayBuffer(),
-                            });
-                            setPortrait(false);
-                            setRotation(0);
-                          } catch {
-                            setNotice(
-                              "Couldn’t read this file. Please try again.",
-                            );
-                          }
-                        }}
-                      />
-                    </label>
-                    {modelSource && (
-                      <div className="imported-status">
-                        <span>{modelSource.name}</span>
-                        <button
-                          onClick={() => setModelSource(null)}
-                          aria-label="Return to studio mannequin"
-                        >
-                          <X size={13} />
-                        </button>
-                      </div>
-                    )}
-                    <small>
-                      {modelSource
-                        ? "Custom model preview · Export PNG to keep an image."
-                        : "Self-contained GLB · Previewed locally in your browser"}
-                    </small>
-                  </div>
                   <button className="randomize" onClick={randomize}>
                     <Shuffle size={15} /> Surprise me{" "}
                     <span>A little happy accident</span>
@@ -710,17 +654,6 @@ export default function Home() {
                 <div className="outfit-icon">
                   <Layers size={19} />
                 </div>
-                <div>
-                  <strong>Your look, written in the stars</strong>
-                  <p>
-                    {modelSource
-                      ? "Custom model preview"
-                      : character.outfitVisible === false
-                        ? "Mannequin form preview"
-                        : `${categories.filter((c) => character.outfit[c] !== "none").length} pieces styled`}{" "}
-                    <span>·</span> Uniquely yours, in 3D
-                  </p>
-                </div>
               </div>
               <div className="bottom-actions">
                 <button className="export-button" onClick={exportLook}>
@@ -750,6 +683,7 @@ export default function Home() {
           </span>
         </footer>
       </main>
+
       {notice && (
         <div className="toast" role="status">
           <Check size={17} />
