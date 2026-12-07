@@ -38,6 +38,7 @@ export default function useStudio({
   onModelError?: (message: string) => void;
   onCatalogReady?: (images: Record<string, string>) => void;
 }) {
+  const loftColumns = 64;
   const loft = (profile: Ring[], folds = 0, closed = false) => {
     const center = new THREE.CatmullRomCurve3(
       profile.map((p) => new THREE.Vector3(p.x ?? 0, p.y, p.z ?? 0)),
@@ -46,7 +47,7 @@ export default function useStudio({
       profile.map((p) => new THREE.Vector3(p.rx, p.rz, 0)),
     );
     const rows = Math.max(24, profile.length * 7),
-      columns = 64;
+      columns = loftColumns;
     const positions: number[] = [],
       uvs: number[] = [],
       indices: number[] = [];
@@ -169,6 +170,56 @@ export default function useStudio({
     );
   };
 
+  const drape = (
+    geometry: THREE.BufferGeometry,
+    fold: (angle: number, y: number, t: number) => number,
+  ) => {
+    const p = geometry.getAttribute("position"),
+      uv = geometry.getAttribute("uv");
+    for (let i = 0; i < p.count; i++) {
+      const angle = uv.getX(i) * Math.PI * 2;
+      const offset = fold(angle, p.getY(i), uv.getY(i));
+      p.setX(i, p.getX(i) + Math.cos(angle) * offset);
+      p.setZ(i, p.getZ(i) + Math.sin(angle) * offset);
+    }
+    geometry.computeVertexNormals();
+  };
+
+  const clothEdge = (
+    group: THREE.Group,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    radius: number,
+    row = 0,
+  ) => {
+    const p = geometry.getAttribute("position");
+    const points = Array.from({ length: loftColumns }, (_, column) =>
+      new THREE.Vector3().fromBufferAttribute(p, row * (loftColumns + 1) + column),
+    );
+    return line(group, points, material, radius, true);
+  };
+
+  const crease = (distance: number, width: number) =>
+    Math.exp(-((distance / width) ** 2));
+
+  // Sample the deformed front of a loft so applique and hardware sit on fabric.
+  const clothFront = (geometry: THREE.BufferGeometry, x: number, y: number, lift: number) => {
+    const p = geometry.getAttribute("position"), stride = loftColumns + 1;
+    let row = 1;
+    while (row < p.count / stride - 1 && p.getY(row * stride) < y) row++;
+    const sample = (r: number) => {
+      const start = r * stride;
+      let col = 1;
+      while (col < loftColumns / 2 && p.getX(start + col) > x) col++;
+      const a = start + col - 1, b = a + 1;
+      const t = THREE.MathUtils.clamp((p.getX(a) - x) / (p.getX(a) - p.getX(b)), 0, 1);
+      return THREE.MathUtils.lerp(p.getZ(a), p.getZ(b), t);
+    };
+    const lo = p.getY((row - 1) * stride), hi = p.getY(row * stride);
+    const t = THREE.MathUtils.clamp((y - lo) / (hi - lo), 0, 1);
+    return new THREE.Vector3(x, y, THREE.MathUtils.lerp(sample(row - 1), sample(row), t) + lift);
+  };
+
   const fabricTexture = (kind: keyof Fabrics) => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 256;
@@ -179,17 +230,15 @@ export default function useStudio({
       for (let x = 0; x < 256; x++) {
         seed = (seed * 1664525 + 1013904223) >>> 0;
         const noise = (seed / 4294967296 - 0.5) * 25;
-        let value = 180 + noise;
+        const warp = Math.PI * x / 4, weft = Math.PI * y / 4;
+        let value = 180 + noise * (kind === "hair" ? 1 : 0.45);
         if (kind === "cotton")
-          value +=
-            Math.sin(x * Math.PI) * 14 +
-            (x % 3 === 0 ? -28 : 5) +
-            (y % 3 === 0 ? -24 : 5);
+          value += 17 * Math.cos(warp) * Math.cos(weft) + 8 * Math.sin(warp + weft);
         if (kind === "denim")
-          value += ((x + y * 2) % 7 < 3 ? 30 : -30) + (x % 2 ? 10 : -10);
+          value += 24 * Math.cos(warp + weft) + 10 * Math.cos(warp * 2);
         if (kind === "knit")
           value +=
-            Math.cos((x + Math.sin(y / 4) * 4) / 2) * 42 + Math.cos(y / 4) * 20;
+            24 * Math.cos(warp + 0.6 * Math.sin(weft)) * (0.72 + 0.28 * Math.cos(weft));
         if (kind === "leather") value += Math.sin(x * 0.7 + Math.cos(y)) * 9;
         if (kind === "hair") value += Math.sin(x * 2 + Math.sin(y / 30)) * 45;
         const i = (y * 256 + x) * 4;
@@ -202,7 +251,7 @@ export default function useStudio({
     context.putImageData(image, 0, 0);
     const texture = new THREE.CanvasTexture(canvas);
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(kind === "hair" ? 4 : 8, kind === "hair" ? 1 : 10);
+    texture.repeat.set(kind === "hair" ? 4 : kind === "knit" ? 3 : 5, kind === "hair" ? 1 : 5);
     texture.anisotropy = 4;
     return texture;
   };
@@ -219,26 +268,31 @@ export default function useStudio({
             : "cotton");
     const texture =
       kind === "satin" || kind === "metallic" ? fabrics.cotton : fabrics[kind];
+    const woven = kind === "cotton" || kind === "knit" || kind === "denim";
     return new THREE.MeshPhysicalMaterial({
-      color: item.color,
+      color: new THREE.Color(item.color).multiplyScalar(woven ? 0.8 : 0.88),
+      envMapIntensity: woven ? 0.55 : 0.85,
       roughness:
         kind === "metallic"
           ? 0.27
           : kind === "satin"
-            ? 0.32
+             ? 0.38
             : kind === "leather"
               ? 0.4
-              : 0.84,
+               : kind === "knit" ? 0.9 : 0.8,
       metalness: kind === "metallic" ? 0.78 : 0,
-      sheen: kind === "satin" ? 1 : 0.2,
+      sheen: kind === "satin" ? 0.68 : kind === "knit" ? 0.48 : woven ? 0.24 : 0,
+      sheenRoughness: kind === "satin" ? 0.38 : 0.85,
       sheenColor: new THREE.Color(item.color).lerp(
         new THREE.Color("#ffffff"),
         0.35,
       ),
-      clearcoat: kind === "leather" ? 0.35 : 0.03,
+      clearcoat: kind === "leather" ? 0.22 : 0,
+      clearcoatRoughness: 0.38,
+      specularIntensity: woven ? 0.34 : 0.8,
       bumpMap: texture,
       bumpScale:
-        kind === "knit" ? 0.0003 : kind === "satin" ? 0.00005 : 0.00012,
+        kind === "knit" ? 0.00055 : kind === "denim" ? 0.00035 : kind === "cotton" ? 0.00022 : 0.00008,
       side: THREE.DoubleSide,
     });
   };
@@ -267,7 +321,7 @@ export default function useStudio({
   };
 
   const sculptTorso = (female: number, profile = torso(female)) => {
-    const geometry = loft(profile, 0, true),
+    const geometry = loft(profile),
       p = geometry.getAttribute("position");
     const gaussian = (v: number, center: number, width: number) =>
       Math.exp(-(((v - center) / width) ** 2));
@@ -297,7 +351,9 @@ export default function useStudio({
     const group = new THREE.Group(),
       material = clothMaterial(item, fabrics);
     const cropped = item.style === "crop",
-      sleeveless = item.style === "tank";
+      sleeveless = item.style === "tank",
+      knit = item.style === "sweater",
+      fleece = item.style === "hoodie";
     const ease = item.style === "tee" || sleeveless || cropped ? 0.018 : 0.034;
     const profile = torso(female, ease).filter((p) => !cropped || p.y > 1.1);
     // Full-length tops sit over the waistband and raised pocket seams.
@@ -310,24 +366,32 @@ export default function useStudio({
     }
     if (sleeveless)
       profile[profile.length - 2] = { y: 1.458, rx: 0.13, rz: 0.09 };
-    mesh(group, sculptTorso(female, profile), material);
+    const neckline = profile[profile.length - 1];
+    const torsoMesh = sculptTorso(female, profile);
+    const softness = knit || fleece ? 1.2 : item.fabric === "leather" ? 0.7 : 1;
+    drape(torsoMesh, (a, y, t) => {
+      const flank = Math.abs(Math.cos(a)) ** 3;
+      const vertical = 0.005 * Math.sin(5 * a + y * 7) * crease(y - 1.14, 0.23);
+      const underarm = 0.004 * flank * Math.sin(110 * y + 3 * Math.sin(a)) * crease(y - 1.31, 0.068);
+      const hem = 0.006 * Math.cos(4 * a + 23 * y) * (1 - THREE.MathUtils.smoothstep(t, 0, 0.65));
+      return (vertical + underarm + hem) * softness * (1 - THREE.MathUtils.smoothstep(t, 0.78, 1));
+    });
+    mesh(group, torsoMesh, material);
     const trim = material.clone();
     trim.color.multiplyScalar(0.9);
-    ringLine(
+    // Turn the open fabric edge inward to meet the neck instead of capping
+    // the opening with a flat disc or leaving a gap around the mannequin.
+    mesh(
       group,
-      profile[0].y + 0.006,
-      profile[0].rx + 0.001,
-      profile[0].rz + 0.001,
+      loft([{ y: 1.473, rx: 0.04, rz: 0.037 }, neckline]),
       trim,
-      0,
-      0,
-      0.003,
     );
+    clothEdge(group, torsoMesh, trim, knit || fleece ? 0.0028 : 0.0015, 1);
     ringLine(
       group,
-      1.489,
-      0.071 + ease * 0.4,
-      0.066 + ease * 0.4,
+      neckline.y,
+      neckline.rx,
+      neckline.rz,
       trim,
       0,
       0,
@@ -345,6 +409,7 @@ export default function useStudio({
         },
         ...(!short
           ? [
+              { y: 1.02, rx: knit || fleece ? 0.044 : 0.038, rz: knit || fleece ? 0.046 : 0.04, x: side * 0.329 },
               { y: 1.1, rx: 0.043, rz: 0.044, x: side * 0.313 },
               { y: 1.24, rx: 0.053, rz: 0.055, x: side * 0.274 },
             ]
@@ -353,17 +418,16 @@ export default function useStudio({
         { y: 1.423, rx: 0.048, rz: 0.066, x: side * shoulder },
         { y: 1.447, rx: 0.012, rz: 0.03, x: side * (shoulder - 0.025) },
       ];
-      mesh(group, loft(sleeve, 0.0025, true), material);
-      ringLine(
-        group,
-        sleeve[0].y + 0.007,
-        sleeve[0].rx + 0.001,
-        sleeve[0].rz + 0.001,
-        trim,
-        0,
-        sleeve[0].x,
-        short ? 0.002 : 0.004,
-      );
+      const sleeveMesh = loft(sleeve, 0, true);
+      drape(sleeveMesh, (a, y, t) => {
+        const bunch = short ? crease(y - 1.305, 0.044) : crease(y - 1.17, 0.07) + 0.6 * crease(y - 1.03, 0.032);
+        return Math.sin(Math.PI * t) * softness * (
+          0.003 * Math.cos(3 * a + side * 11 * y) +
+          0.006 * bunch * Math.sin(125 * y + 1.6 * Math.cos(a + side * 0.6))
+        );
+      });
+      mesh(group, sleeveMesh, material);
+      clothEdge(group, sleeveMesh, trim, short ? 0.0014 : 0.002, 1);
     }
     if (item.style === "shirt" || item.style === "jacket") {
       const metal = new THREE.MeshStandardMaterial({
@@ -439,31 +503,27 @@ export default function useStudio({
         line(
           group,
           [
-            new THREE.Vector3(side * 0.048, 1.465, 0.075),
-            new THREE.Vector3(side * 0.058, 1.37, 0.146),
-            new THREE.Vector3(side * 0.053, 1.29, 0.146),
+            clothFront(torsoMesh, side * 0.048, 1.465, 0.003),
+            clothFront(torsoMesh, side * 0.058, 1.37, 0.003),
+            clothFront(torsoMesh, side * 0.053, 1.29, 0.003),
           ],
           string,
           0.0025,
         );
-      const pocket = mesh(
-        group,
-        new THREE.PlaneGeometry(0.18, 0.105, 12, 6),
-        material,
-        [0, 1.07, 0.128],
+      const pocket = new THREE.PlaneGeometry(2, 1, 24, 16);
+      const positions = pocket.getAttribute("position");
+      const pocketPoint = (u: number, t: number) => clothFront(
+        torsoMesh, u * THREE.MathUtils.lerp(0.091, 0.058, t), 1.021 + 0.084 * t,
+        0.002 + 0.003 * Math.sin(Math.PI * t) * (1 - u * u),
       );
-      pocket.rotation.x = -0.04;
-      line(
-        group,
-        [
-          new THREE.Vector3(-0.09, 1.02, 0.133),
-          new THREE.Vector3(-0.08, 1.105, 0.133),
-          new THREE.Vector3(0.08, 1.105, 0.133),
-          new THREE.Vector3(0.09, 1.02, 0.133),
-        ],
-        trim,
-        0.0015,
-      );
+      for (let i = 0; i < positions.count; i++) {
+        const point = pocketPoint(positions.getX(i), positions.getY(i) + 0.5);
+        positions.setXYZ(i, point.x, point.y, point.z);
+      }
+      pocket.computeVertexNormals();
+      mesh(group, pocket, trim);
+      for (const side of [-1, 1])
+        line(group, Array.from({ length: 10 }, (_, i) => pocketPoint(side, i / 9)), trim, 0.0011);
     }
     return group;
   };
@@ -480,30 +540,20 @@ export default function useStudio({
       roughness: 0.95,
     });
     if (item.style === "skirt" || item.style === "mini") {
-      const hem = item.style === "mini" ? 0.72 : 0.52;
+      const mini = item.style === "mini", hem = mini ? 0.72 : 0.52;
       const geometry = loft([
-        { y: hem, rx: 0.29, rz: 0.2 },
-        { y: (hem + 0.88) / 2, rx: 0.245, rz: 0.17 },
+        { y: hem, rx: mini ? 0.24 : 0.29, rz: mini ? 0.155 : 0.2 },
+        { y: (hem + 0.88) / 2, rx: mini ? 0.22 : 0.245, rz: mini ? 0.145 : 0.17 },
         { y: 0.88, rx: hip + 0.02, rz: 0.13 },
         { y: 0.99, rx: 0.17, rz: 0.112 },
       ]);
-      const positions = geometry.getAttribute("position");
-      for (let i = 0; i < positions.count; i++) {
-        const x = positions.getX(i),
-          z = positions.getZ(i),
-          y = positions.getY(i);
-        const a = Math.atan2(z / 0.15, x / 0.23),
-          amount = 0.008 * Math.sin(a * 24) * Math.min(1, (0.99 - y) * 8);
-        positions.setXYZ(
-          i,
-          x + Math.cos(a) * amount,
-          y,
-          z + Math.sin(a) * amount,
-        );
-      }
-      geometry.computeVertexNormals();
+      drape(geometry, (a, y) => {
+        const flare = 1 - THREE.MathUtils.smoothstep(y, hem, 0.98);
+        const pleat = (mini ? 6 : 12) * a + 0.55 * Math.sin(3 * a) + (y - hem) * 3;
+        return flare * ((mini ? 0.006 : 0.014) * Math.sin(pleat) + 0.004 * Math.cos(3 * a));
+      });
       mesh(group, geometry, material);
-      ringLine(group, hem + 0.005, 0.291, 0.201, stitch);
+      clothEdge(group, geometry, stitch, 0.0012, 1);
     } else {
       const short = item.style === "shorts";
       const legs: THREE.BufferGeometry[] = [];
@@ -554,7 +604,14 @@ export default function useStudio({
             0.002,
           );
         }
-        const leg = loft(profile, short ? 0.0005 : 0.0012);
+        const leg = loft(profile);
+        drape(leg, (a, y) => {
+          const phase = side * 0.6;
+          const knee = short ? 0 : 0.005 * crease(y - 0.49, 0.09) * Math.sin(110 * y + 2 * Math.cos(a + phase));
+          const ankle = short ? 0 : 0.004 * crease(y - 0.16, 0.055) * Math.sin(125 * y + 2 * Math.sin(a + phase));
+          const thigh = 0.003 * crease(y - 0.71, 0.08) * Math.cos(86 * y - 2.2 * Math.cos(a + phase));
+          return (knee + ankle + thigh) * (1 - THREE.MathUtils.smoothstep(y, 0.78, 0.87));
+        });
         const positions = leg.getAttribute("position"),
           uv = leg.getAttribute("uv"),
           index = leg.getIndex()!;
@@ -587,26 +644,13 @@ export default function useStudio({
         }
         leg.setIndex(keep);
         legs.push(leg);
-        ringLine(
-          group,
-          profile[0].y + 0.009,
-          profile[0].rx + 0.0005,
-          profile[0].rz + 0.0005,
-          stitch,
-          0,
-          profile[0].x,
-        );
+        clothEdge(group, leg, stitch, 0.0011, 1);
         line(
           group,
-          profile.map(
-            (p) =>
-              new THREE.Vector3(
-                p.y >= 0.88
-                  ? side * (p.y >= 0.98 ? 0.17 : hip + 0.01)
-                  : (p.x ?? 0) + side * p.rx,
-                p.y,
-                p.z ?? 0,
-              ),
+          Array.from({ length: positions.count / (loftColumns + 1) }, (_, row) =>
+            new THREE.Vector3().fromBufferAttribute(
+              positions, row * (loftColumns + 1) + (side === 1 ? 0 : loftColumns / 2),
+            ),
           ),
           stitch,
           0.0007,
@@ -1042,10 +1086,14 @@ export default function useStudio({
         top === "tank" ? 1.45 : ["tee", "crop"].includes(top) ? 1.247 : 0.985;
       for (let i = 0; i < p.count; i += 3) {
         const x = Math.abs((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3),
-          y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3;
+          y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3,
+          z = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
+        const underCollar =
+          y > 1.46 && (x / 0.072) ** 2 + (z / 0.069) ** 2 < 1;
         const arm = x > 0.23 || (top === "tank" && x > 0.16 && y > 1.28);
         if (
           y > 1.49 ||
+          underCollar ||
           (arm && y < armHem && y > 0.8) ||
           (top === "crop" && y < 1.116 && y > 0.984 && x < 0.22) ||
           (y < legHem && y > 0.14) ||
@@ -1512,8 +1560,10 @@ export default function useStudio({
     const fill = new THREE.DirectionalLight("#fff8f1", 0.8);
     fill.position.set(2, 1.5, 3);
     scene.add(fill);
+    // The angled key projects the head past the visible plinth and the old
+    // floor edge. Keep the transparent receiver large enough for its silhouette.
     const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(1.8, 80),
+      new THREE.CircleGeometry(2.6, 80),
       new THREE.ShadowMaterial({ opacity: 0.17 }),
     );
     floor.rotation.x = -Math.PI / 2;
