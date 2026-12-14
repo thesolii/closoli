@@ -13,6 +13,8 @@ npm run dev
 
 Open http://localhost:3000. The browser needs WebGL / hardware acceleration enabled.
 
+The home page opens on the **Library**, where **CLO reference** uses CLO’s published garment and avatar renders. Switch to **CLOSOLI originals** to try six original garments on an interactive mannequin, combine separates, and preview denim, jersey, and silk finishes.
+
 ## Production
 
 ```bash
@@ -38,23 +40,23 @@ For **Cloudflare Pages**, use build command `npm run build:cloudflare` and build
 ## Features
 
 - Continuous, human-proportioned 3D mannequin with a smooth faceless head and blended shoulders, neck, hips, and limbs.
-- Glossy porcelain-white and obsidian-black finishes, three body forms, and an adjustable body-size slider.
-- Dark purple studio, animated stardust, illuminated display platform, and reduced-motion support.
+- Porcelain, obsidian, and amethyst satin finishes, selectable independently of the three body forms, plus an adjustable body-size slider.
+- Neutral fitting backdrop, soft studio lighting, and floor shadows.
 - 45 wearable pieces: tees, cropped knits, satin shirts, biker jackets, hoodies, denim, cargos, wide-leg trousers, shorts, mini/midi skirts, sneakers, boots, heels, loafers, and accessories.
 - Procedural cotton, knit, denim, and leather textures, plus satin and metallic materials; garment hems, seams, pockets, and laces.
 - Physically based materials, studio environment lighting, rim lights, and shadows.
 - Drag to orbit through a full 360 degrees; scroll or pinch to zoom; use arrow buttons to rotate in 45-degree increments.
 - Catalog thumbnails rendered from the same 3D garment geometry used on the character.
-- Toggle between the bare mannequin and its outfit, or switch to a closer detail view.
+- Toggle between the bare mannequin and its outfit, or frame the full body, upper body, lower body, or footwear for a closer look.
 - Import self-contained, uncompressed `.glb` models locally, preserving their original geometry and materials, with automatic centering and scale normalization.
 - Search, favorites, randomization, reset, expanded preview (Escape to close), saved looks, and transparent PNG export.
 - Saved looks include a small rendered thumbnail and persist in browser local storage. Existing 2D-era settings can be reopened in 3D.
 
 ## Implementation
 
-- `src/pages/character.ts`: character types, swatches, and clothing catalog.
-- `src/pages/mannequin-geometry.ts`: cached implicit body surfaces with smoothly blended anatomical forms.
-- `src/components/studio-3d.tsx`: Three.js scene, fitted clothing geometry, materials, GLB import, thumbnail rendering, orbit controls, and cleanup.
+- `src/components/character.ts`: swatches, fabric assignments, and clothing catalog.
+- `src/hooks/useStudio.tsx`: Three.js scene, mannequin and fitted garment geometry, GLB import, thumbnails, and orbit controls.
+- `src/components/Studio3D.tsx`: live preview viewport.
 - `src/app/page.tsx`: creator UI, local storage, wardrobe, and image export.
 - `src/app/globals.css`: responsive studio interface.
 
@@ -62,7 +64,7 @@ Built-in models and fabric textures are generated locally in code, with no API k
 
 ## Importing a detailed mannequin
 
-Use **Import .glb model** in the mannequin panel. Choose a self-contained, uncompressed GLB with embedded geometry and textures. The studio preserves its original materials, centers it, and fits its height to the display platform. Imported files stay in memory for the current session and can be exported as PNG images.
+Use **Import .glb model** in the mannequin panel. Choose a self-contained, uncompressed GLB with embedded geometry and textures. The studio preserves its original materials, centers it, and normalizes its height for the fitting preview. Imported files stay in memory for the current session and can be exported as PNG images.
 
 The built-in wardrobe fits the studio forms. Selecting a wardrobe piece while previewing an imported model returns to the studio mannequin. Saved looks use studio mannequins; custom model files are not stored in local storage. A photograph alone cannot supply the original 3D geometry: use the source GLB to reproduce a particular mannequin exactly.
 

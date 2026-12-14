@@ -5,6 +5,7 @@ import type {
   Character,
   ModelSource,
   SavedCharacter,
+  StudioView,
 } from "@/types/api.type";
 import {
   hairs,
@@ -23,8 +24,8 @@ export default function useHome() {
   const [notice, setNotice] = useState("");
   const [ready, setReady] = useState(false);
   const [rotation, setRotation] = useState(0);
-  const [portrait, setPortrait] = useState(false);
-  const [tab, setTab] = useState("Create a character");
+  const [view, setView] = useState<StudioView>("full");
+  const [tab, setTab] = useState("Library");
   const [saved, setSaved] = useState<SavedCharacter[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
@@ -176,7 +177,7 @@ export default function useHome() {
   useEffect(() => {
     if (tab === "My characters") {
       setModelSource(null);
-      setPortrait(false);
+      setView("full");
     }
   }, [tab]);
 
@@ -205,7 +206,7 @@ export default function useHome() {
     setZoom,
     catalog,
     rotation,
-    portrait,
+    view,
     category,
     saveLook,
     filtered,
@@ -218,7 +219,7 @@ export default function useHome() {
     exportLook,
     setCatalog,
     setCategory,
-    setPortrait,
+    setView,
     setRotation,
     modelSource,
     setCharacter,

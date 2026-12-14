@@ -1,5 +1,10 @@
 import { Category, Character, Garment } from "@/types/api.type";
 
+export const garmentFabric = (item: Garment): NonNullable<Garment["fabric"]> =>
+  item.fabric ??
+  (item.style === "sweater" ? "knit" : item.id === "jeans" ? "denim" :
+    item.style === "boots" ? "leather" : "cotton");
+
 export const finishes = [
   { name: "Porcelain white", color: "#efeeeb" },
   { name: "Obsidian black", color: "#16171b" },
@@ -19,6 +24,15 @@ export const hairColors = [
 export const hairs = hairColors.map((hair) => hair.color);
 
 export const hairstyles = ["None", "Bob", "Long", "Curly", "Buzz"];
+
+export const originals = [
+  { id: "solstice-dress", name: "Solstice midi dress", category: "Tops", color: "#8b3e5b", style: "dress", design: "solstice", fabric: "satin", description: "A belted waist, rounded sleeves, and a softly flared midi hem." },
+  { id: "pintuck-shirt", name: "Pearl pintuck shirt", category: "Tops", color: "#ddd0b6", style: "shirt", design: "pintuck", fabric: "satin", description: "Fine pintucks frame a narrow button placket and pointed collar." },
+  { id: "atelier-jacket", name: "Atelier utility jacket", category: "Tops", color: "#5d7468", style: "jacket", design: "atelier", fabric: "denim", description: "A boxy jacket with a shoulder yoke and two oversized patch pockets." },
+  { id: "indigo-flare", name: "Indigo flare jeans", category: "Bottoms", color: "#3f5d85", style: "flare", fabric: "denim", description: "A fitted knee opens into a flared hem with warm contrast stitching." },
+  { id: "dusk-wrap", name: "Dusk wrap skirt", category: "Bottoms", color: "#786095", style: "wrap", fabric: "satin", description: "A slanted wrap edge sweeps across the front of this midi skirt." },
+  { id: "turn-up-tee", name: "Turn-up studio tee", category: "Tops", color: "#c4775f", style: "tee", design: "turn-up", fabric: "knit", description: "A relaxed crew neck with deep turn-up cuffs and a chest pocket." },
+] satisfies (Garment & { description: string })[];
 
 export const clothes: Garment[] = [
   {
@@ -374,6 +388,7 @@ export const clothes: Garment[] = [
     color: "#a58acd",
     style: "sunglasses",
   },
+  ...originals,
 ];
 
 export const initial: Character = {
@@ -383,7 +398,7 @@ export const initial: Character = {
   hair: hairs[0],
   hairstyle: "None",
   size: 35,
-  outfitVisible: false,
+  outfitVisible: true,
   outfit: {
     Tops: "shirt-satin",
     Bottoms: "pants-wide",

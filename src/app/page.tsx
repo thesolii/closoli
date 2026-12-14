@@ -7,7 +7,8 @@ import {
   categories,
   hairstyles,
   hairColors,
-  finishForGender,
+  garment,
+  garmentFabric,
 } from "@/components/character";
 import {
   X,
@@ -30,7 +31,10 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import dynamic from "next/dynamic";
+import { useState } from "react";
 import useHome from "@/hooks/useHome";
+import CloLibrary from "@/components/CloLibrary";
+import type { StudioView } from "@/types/api.type";
 
 const Studio3D = dynamic(() => import("@/components/Studio3D"), {
   ssr: false,
@@ -54,7 +58,7 @@ export default function Home() {
     setZoom,
     catalog,
     rotation,
-    portrait,
+    view,
     category,
     saveLook,
     filtered,
@@ -67,7 +71,7 @@ export default function Home() {
     exportLook,
     setCatalog,
     setCategory,
-    setPortrait,
+    setView,
     setRotation,
     modelSource,
     setCharacter,
@@ -76,9 +80,11 @@ export default function Home() {
     setModelSource,
     setOnlyFavorites,
   } = useHome();
+  const [resetCamera, setResetCamera] = useState(0);
+  const featured = garment(character.outfit[category]);
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${tab === "Library" ? " library-shell" : ""}`}>
       <header className="header">
         <a
           className="brand"
@@ -94,21 +100,15 @@ export default function Home() {
           </span>
         </a>
         <nav aria-label="Main navigation">
-          {["Create a character", "My characters"].map((item) => (
-            <button
-              key={item}
-              className={tab === item ? "nav-tab active" : "nav-tab"}
-              onClick={() => {
-                setTab(item);
-                setZoom(false);
-              }}
-            >
-              {item}
-              {item === "My characters" && saved.length > 0 && (
-                <span className="count">{saved.length}</span>
-              )}
-            </button>
-          ))}
+          <button
+            className={tab === "Library" ? "nav-tab active" : "nav-tab"}
+            onClick={() => {
+              setTab("Library");
+              setZoom(false);
+            }}
+          >
+            Library
+          </button>
         </nav>
         <div className="header-right">
           <span className="studio-label">
@@ -125,8 +125,8 @@ export default function Home() {
         </div>
       </header>
 
-      <main>
-        <section className="page-heading">
+      <main className={tab === "Library" ? "library-main" : undefined}>
+        {tab !== "Library" && <section className="page-heading">
           <div>
             <div className="eyebrow">YOUR AFTER-HOURS FASHION ATELIER</div>
             <h1>
@@ -142,12 +142,14 @@ export default function Home() {
             <p>
               {tab === "My characters"
                 ? "All your personalities, in one place. Pick a look and make it your own."
-                : "Sculptural forms. Glossy finishes. A whole universe of style, in 3D."}
+                : "Style your mannequin in 3D, then get close enough to see the seams."}
             </p>
           </div>
-        </section>
+        </section>}
 
-        {tab === "My characters" ? (
+        {tab === "Library" ? (
+          <CloLibrary />
+        ) : tab === "My characters" ? (
           <section className="saved-grid">
             {saved.map((look, index) => (
               <article className="saved-card" key={index}>
@@ -171,7 +173,7 @@ export default function Home() {
                       {look.gender} · Look {index + 1}
                     </p>
                   </div>
-                  <button
+                  {/* <button
                     className="icon-button"
                     aria-label={`Delete saved look ${index + 1}`}
                     onClick={() =>
@@ -181,9 +183,9 @@ export default function Home() {
                     }
                   >
                     <X size={17} />
-                  </button>
+                  </button> */}
                 </div>
-                <button
+                {/* <button
                   className="primary"
                   onClick={() => {
                     const { preview: _preview, ...settings } = look;
@@ -193,10 +195,10 @@ export default function Home() {
                   }}
                 >
                   Edit character <ArrowRight size={15} />
-                </button>
+                </button> */}
               </article>
             ))}
-            <button
+            {/* <button
               className="new-character"
               onClick={() => {
                 setCharacter(structuredClone(initial));
@@ -207,7 +209,7 @@ export default function Home() {
               <Plus size={28} />
               <h3>Create someone new</h3>
               <p>Your next character starts here.</p>
-            </button>
+            </button> */}
           </section>
         ) : (
           <>
@@ -249,7 +251,6 @@ export default function Home() {
                             setCharacter((current) => ({
                               ...current,
                               gender,
-                              skin: finishForGender(gender),
                             }))
                           }
                           aria-pressed={character.gender === gender}
@@ -259,7 +260,22 @@ export default function Home() {
                       ))}
                     </div>
                   </fieldset>
-                  {/* <fieldset disabled={!!modelSource}><legend>MANNEQUIN FINISH <span>Gloss lacquer</span></legend><div className="finish-options">{finishes.map(finish => <button key={finish.color} className={`finish-option ${character.skin === finish.color ? "selected" : ""}`} onClick={() => update("skin", finish.color)} aria-pressed={character.skin === finish.color}><span className="finish-orb" style={{ "--finish": finish.color } as React.CSSProperties}/><span>{finish.name}</span>{character.skin === finish.color && <Check size={12}/>}</button>)}</div></fieldset> */}
+                  <fieldset disabled={!!modelSource}>
+                    <legend>MANNEQUIN FINISH</legend>
+                    <div className="finish-options model-finishes">
+                      {finishes.map((finish) => (
+                        <button
+                          key={finish.color}
+                          className={`finish-option ${character.skin === finish.color ? "selected" : ""}`}
+                          onClick={() => update("skin", finish.color)}
+                          aria-pressed={character.skin === finish.color}
+                        >
+                          <span className="finish-orb" style={{ "--finish": finish.color } as React.CSSProperties} />
+                          <span>{finish.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </fieldset>
                   <fieldset disabled={!!modelSource}>
                     <legend>HAIR STYLE</legend>
                     <div className="hair-styles">
@@ -348,6 +364,40 @@ export default function Home() {
                       <span>Fuller</span>
                     </div>
                   </fieldset>
+                  <div className="model-import">
+                    {modelSource ? (
+                      <div className="imported-status">
+                        <span title={modelSource.name}>{modelSource.name}</span>
+                        <button type="button" onClick={() => setModelSource(null)}>Use studio form</button>
+                      </div>
+                    ) : (
+                      <label className="import-button">
+                        <Upload size={14} /> Import .glb model
+                        <input
+                          type="file"
+                          accept=".glb,model/gltf-binary"
+                          onChange={async (event) => {
+                            const file = event.currentTarget.files?.[0];
+                            event.currentTarget.value = "";
+                            if (!file) return;
+                            try {
+                              const data = await file.arrayBuffer();
+                              if (data.byteLength < 12 || new DataView(data).getUint32(0, true) !== 0x46546c67) {
+                                setNotice("Choose a valid .glb model file.");
+                                return;
+                              }
+                              setView("full");
+                              setRotation(0);
+                              setResetCamera((current) => current + 1);
+                              setModelSource({ name: file.name, data });
+                            } catch {
+                              setNotice("Couldn’t read this model file.");
+                            }
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
                   <button className="randomize" onClick={randomize}>
                     <Shuffle size={15} /> Surprise me{" "}
                     <span>A little happy accident</span>
@@ -362,17 +412,20 @@ export default function Home() {
                 <div className="stage-top">
                   <span className="live-badge">
                     <span />
-                    LIVE 3D
+                    LIVE FITTING
                   </span>
                   <div className="stage-actions">
-                    <button
-                      className={`preview-toggle ${portrait ? "active" : ""}`}
-                      onClick={() => setPortrait(!portrait)}
-                      aria-pressed={portrait}
+                    <select
+                      className="preview-toggle view-select"
+                      value={view}
+                      onChange={(event) => setView(event.target.value as StudioView)}
+                      aria-label="Camera framing"
                     >
-                      <UserRound size={12} />
-                      {portrait ? "Full body" : "Detail view"}
-                    </button>
+                      <option value="full">Full body</option>
+                      <option value="upper">Upper body</option>
+                      <option value="lower">Lower body</option>
+                      <option value="footwear">Footwear</option>
+                    </select>
                     {!modelSource && (
                       <button
                         className={`preview-toggle ${character.outfitVisible !== false ? "active" : ""}`}
@@ -401,12 +454,12 @@ export default function Home() {
                     </button>
                   </div>
                 </div>
-                {/* <div className="stage-word" aria-hidden="true">be your<br/><span>own muse.</span></div> */}
                 <Studio3D
                   character={character}
                   rotation={rotation}
                   modelSource={modelSource}
-                  portrait={portrait}
+                  view={view}
+                  resetCamera={resetCamera}
                   onModelError={(message) => {
                     setModelSource(null);
                     setNotice(message);
@@ -438,7 +491,9 @@ export default function Home() {
                     <p>
                       {modelSource
                         ? "Imported 3D geometry · Original materials"
-                        : `${finishes.find((finish) => finish.color === character.skin)?.name ?? "Gloss finish"} · Faceless studio form`}
+                        : character.outfitVisible !== false && featured.style !== "none"
+                          ? `${featured.name} · ${garmentFabric(featured)}`
+                          : `${finishes.find((finish) => finish.color === character.skin)?.name ?? "Studio finish"} · ${character.gender} form`}
                     </p>
                   </div>
                   <button
@@ -446,13 +501,10 @@ export default function Home() {
                     aria-label="Reset character and camera"
                     onClick={() => {
                       setModelSource(null);
-                      setPortrait(false);
+                      setView("full");
                       setCharacter(structuredClone(initial));
-                      setRotation(
-                        (current) =>
-                          Math.round(current / (Math.PI * 2)) * Math.PI * 2 +
-                          Math.PI * 2,
-                      );
+                      setRotation(0);
+                      setResetCamera((current) => current + 1);
                     }}
                   >
                     <RotateCcw size={17} />
@@ -591,7 +643,7 @@ export default function Home() {
                               character.outfitVisible !== false &&
                               !modelSource
                                 ? "Currently wearing"
-                                : "Tap to try on"}
+                                 : item.style === "none" ? "Remove accessory" : garmentFabric(item)}
                             </span>
                           </div>
                         </button>
@@ -675,13 +727,13 @@ export default function Home() {
             </section>
           </>
         )}
-        <footer>
+        {tab !== "Library" && <footer>
           <span>MADE FOR YOUR IMAGINATION</span>
           <span className="footer-center">closely, by Soli</span>
           <span>
             CLOSOLI STUDIO <span className="footer-version">3D</span>
           </span>
-        </footer>
+        </footer>}
       </main>
 
       {notice && (

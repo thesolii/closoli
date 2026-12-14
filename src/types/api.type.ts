@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 export type Category = "Tops" | "Bottoms" | "Shoes" | "Accessories";
+export type StudioView = "full" | "upper" | "lower" | "footwear";
 
 export type Garment = {
   id: string;
@@ -10,6 +11,7 @@ export type Garment = {
   color: string;
   style: string;
   fabric?: "cotton" | "knit" | "denim" | "leather" | "satin" | "metallic";
+  design?: "solstice" | "pintuck" | "atelier" | "turn-up";
   tag?: string;
 };
 
@@ -21,6 +23,7 @@ export type Character = {
   gender: string;
   hairstyle: string;
   outfitVisible?: boolean;
+  fabricOverride?: Garment["fabric"];
   outfit: Record<Category, string>;
 };
 

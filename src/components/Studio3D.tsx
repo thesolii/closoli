@@ -1,33 +1,39 @@
 "use client";
 
 import useStudio from "@/hooks/useStudio";
-import { Character, ModelSource } from "@/types/api.type";
+import type { Character, Garment, ModelSource, StudioView } from "@/types/api.type";
 
 export default function Studio3D({
   character,
   rotation,
   modelSource = null,
-  portrait = false,
+  view = "full",
+  resetCamera = 0,
   thumbnail = false,
   onModelError,
   onCatalogReady,
+  catalogItems,
 }: {
   character: Character;
   rotation: number;
   modelSource?: ModelSource | null;
-  portrait?: boolean;
+  view?: StudioView;
+  resetCamera?: number;
   thumbnail?: boolean;
   onModelError?: (message: string) => void;
   onCatalogReady?: (images: Record<string, string>) => void;
+  catalogItems?: readonly Garment[];
 }) {
   const { error, loading, container } = useStudio({
     rotation,
-    portrait,
+    view,
+    resetCamera,
     thumbnail,
     character,
     modelSource,
     onModelError,
     onCatalogReady,
+    catalogItems,
   });
   
   return (

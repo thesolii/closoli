@@ -8,6 +8,7 @@ import type {
   Runtime,
   Character,
   ModelSource,
+  StudioView,
 } from "@/types/api.type";
 import {
   mergeVertices,
@@ -15,30 +16,55 @@ import {
 } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Section } from "@/types/api.type";
 import { useEffect, useRef, useState } from "react";
-import { clothes, garment } from "@/components/character";
+import { clothes, garment, garmentFabric } from "@/components/character";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MarchingCubes } from "three/addons/objects/MarchingCubes.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
+const framing: Record<StudioView, { height: number; distance: number; rise: number; min: number }> = {
+  full: { height: 1.02, distance: 3.95, rise: 0.11, min: 1.4 },
+  upper: { height: 1.5, distance: 1.65, rise: 0.08, min: 0.65 },
+  lower: { height: 0.65, distance: 1.95, rise: 0.08, min: 0.65 },
+  footwear: { height: 0.2, distance: 1.05, rise: 0.19, min: 0.55 },
+};
+
 export default function useStudio({
   character,
   rotation,
   modelSource = null,
-  portrait = false,
+  view = "full",
+  resetCamera = 0,
   thumbnail = false,
   onModelError,
   onCatalogReady,
+  catalogItems = clothes,
 }: {
   character: Character;
   rotation: number;
   modelSource?: ModelSource | null;
-  portrait?: boolean;
+  view?: StudioView;
+  resetCamera?: number;
   thumbnail?: boolean;
   onModelError?: (message: string) => void;
   onCatalogReady?: (images: Record<string, string>) => void;
+  catalogItems?: readonly Garment[];
 }) {
   const loftColumns = 64;
+  const smoothLoftNormals = (geometry: THREE.BufferGeometry) => {
+    geometry.computeVertexNormals();
+    // The UV wrap needs duplicate vertices, but the fabric surface is continuous.
+    const normals = geometry.getAttribute("normal");
+    const normal = new THREE.Vector3();
+    for (let first = 0; first < normals.count; first += loftColumns + 1) {
+      const last = first + loftColumns;
+      normal.set(normals.getX(first) + normals.getX(last),
+        normals.getY(first) + normals.getY(last), normals.getZ(first) + normals.getZ(last)).normalize();
+      normals.setXYZ(first, normal.x, normal.y, normal.z);
+      normals.setXYZ(last, normal.x, normal.y, normal.z);
+    }
+    normals.needsUpdate = true;
+  };
   const loft = (profile: Ring[], folds = 0, closed = false) => {
     const center = new THREE.CatmullRomCurve3(
       profile.map((p) => new THREE.Vector3(p.x ?? 0, p.y, p.z ?? 0)),
@@ -94,7 +120,7 @@ export default function useStudio({
     );
     geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setIndex(indices);
-    geometry.computeVertexNormals();
+    smoothLoftNormals(geometry);
     return geometry;
   };
 
@@ -182,7 +208,7 @@ export default function useStudio({
       p.setX(i, p.getX(i) + Math.cos(angle) * offset);
       p.setZ(i, p.getZ(i) + Math.sin(angle) * offset);
     }
-    geometry.computeVertexNormals();
+    smoothLoftNormals(geometry);
   };
 
   const clothEdge = (
@@ -219,6 +245,10 @@ export default function useStudio({
     const t = THREE.MathUtils.clamp((y - lo) / (hi - lo), 0, 1);
     return new THREE.Vector3(x, y, THREE.MathUtils.lerp(sample(row - 1), sample(row), t) + lift);
   };
+
+  const frontSeam = (group: THREE.Group, geometry: THREE.BufferGeometry, material: THREE.Material,
+    point: (t: number) => [number, number], radius = 0.0015) =>
+    line(group, Array.from({ length: 23 }, (_, i) => clothFront(geometry, ...point(i / 22), radius + 0.0007)), material, radius);
 
   const fabricTexture = (kind: keyof Fabrics) => {
     const canvas = document.createElement("canvas");
@@ -257,20 +287,12 @@ export default function useStudio({
   };
 
   const clothMaterial = (item: Garment, fabrics: Fabrics) => {
-    const kind =
-      item.fabric ??
-      (item.style === "sweater"
-        ? "knit"
-        : item.id === "jeans"
-          ? "denim"
-          : item.style === "boots"
-            ? "leather"
-            : "cotton");
+    const kind = garmentFabric(item);
     const texture =
       kind === "satin" || kind === "metallic" ? fabrics.cotton : fabrics[kind];
     const woven = kind === "cotton" || kind === "knit" || kind === "denim";
     return new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color(item.color).multiplyScalar(woven ? 0.8 : 0.88),
+      color: new THREE.Color(item.color),
       envMapIntensity: woven ? 0.55 : 0.85,
       roughness:
         kind === "metallic"
@@ -343,22 +365,34 @@ export default function useStudio({
         (1 - female * 0.7);
       p.setZ(i, z + (chest + abdomen) * front);
     }
-    geometry.computeVertexNormals();
+    smoothLoftNormals(geometry);
     return geometry;
   };
 
   const makeTop = (item: Garment, female: number, fabrics: Fabrics) => {
     const group = new THREE.Group(),
       material = clothMaterial(item, fabrics);
-    const cropped = item.style === "crop",
+    const dress = item.style === "dress",
+      cropped = item.style === "crop",
       sleeveless = item.style === "tank",
       knit = item.style === "sweater",
       fleece = item.style === "hoodie";
-    const ease = item.style === "tee" || sleeveless || cropped ? 0.018 : 0.034;
+    const atelier = item.design === "atelier", turnUp = item.design === "turn-up";
+    const ease = atelier ? 0.047 : turnUp ? 0.029 : item.style === "tee" || sleeveless || cropped || dress ? 0.018 : 0.034;
     const profile = torso(female, ease).filter((p) => !cropped || p.y > 1.1);
     // Full-length tops sit over the waistband and raised pocket seams.
     // Leave clearance around the whole hip ellipse, including the back.
-    if (!cropped) {
+    if (dress) {
+      profile[0].rx = 0.213 + female * 0.016;
+      profile[0].rz = 0.137;
+      profile[1].rx = 0.167;
+      profile[1].rz = 0.114;
+      profile.unshift(
+        { y: 0.48, rx: 0.31, rz: 0.213 },
+        { y: 0.65, rx: 0.281, rz: 0.175 },
+        { y: 0.81, rx: 0.254, rz: 0.147 },
+      );
+    } else if (!cropped) {
       profile[0].rx = Math.max(profile[0].rx, 0.203 + female * 0.022);
       profile[0].rz = Math.max(profile[0].rz, 0.145);
       profile[1].rx = Math.max(profile[1].rx, 0.185);
@@ -368,13 +402,16 @@ export default function useStudio({
       profile[profile.length - 2] = { y: 1.458, rx: 0.13, rz: 0.09 };
     const neckline = profile[profile.length - 1];
     const torsoMesh = sculptTorso(female, profile);
-    const softness = knit || fleece ? 1.2 : item.fabric === "leather" ? 0.7 : 1;
+    const fabric = garmentFabric(item);
+    const softness = knit || fleece ? 1.2 : fabric === "leather" ? 0.65 : fabric === "satin" ? 1.35 : 1;
     drape(torsoMesh, (a, y, t) => {
       const flank = Math.abs(Math.cos(a)) ** 3;
       const vertical = 0.005 * Math.sin(5 * a + y * 7) * crease(y - 1.14, 0.23);
       const underarm = 0.004 * flank * Math.sin(110 * y + 3 * Math.sin(a)) * crease(y - 1.31, 0.068);
       const hem = 0.006 * Math.cos(4 * a + 23 * y) * (1 - THREE.MathUtils.smoothstep(t, 0, 0.65));
-      return (vertical + underarm + hem) * softness * (1 - THREE.MathUtils.smoothstep(t, 0.78, 1));
+      const fall = 0.008 * Math.sin(7 * a + 0.9 * Math.sin(a) + (y - 1.1) * 3) * crease(y - 1.055, 0.15);
+      const skirtFold = dress ? 0.015 * Math.sin(11 * a + 5 * y) * (1 - THREE.MathUtils.smoothstep(y, 0.48, 0.93)) : 0;
+      return (vertical + underarm + hem + fall + skirtFold) * softness * (1 - THREE.MathUtils.smoothstep(t, 0.9, 1));
     });
     mesh(group, torsoMesh, material);
     const trim = material.clone();
@@ -387,6 +424,7 @@ export default function useStudio({
       trim,
     );
     clothEdge(group, torsoMesh, trim, knit || fleece ? 0.0028 : 0.0015, 1);
+    if (knit || fleece) clothEdge(group, torsoMesh, trim, 0.0014, 3);
     ringLine(
       group,
       neckline.y,
@@ -398,7 +436,7 @@ export default function useStudio({
       item.style === "sweater" ? 0.006 : 0.004,
     );
     for (const side of sleeveless ? [] : [-1, 1]) {
-      const short = item.style === "tee" || cropped,
+      const short = item.style === "tee" || cropped || dress,
         shoulder = 0.196 - female * 0.025;
       const sleeve: Ring[] = [
         {
@@ -418,6 +456,10 @@ export default function useStudio({
         { y: 1.423, rx: 0.048, rz: 0.066, x: side * shoulder },
         { y: 1.447, rx: 0.012, rz: 0.03, x: side * (shoulder - 0.025) },
       ];
+      if (dress || turnUp) {
+        sleeve[1].rx += dress ? 0.019 : 0.007;
+        sleeve[1].rz += dress ? 0.023 : 0.007;
+      }
       const sleeveMesh = loft(sleeve, 0, true);
       drape(sleeveMesh, (a, y, t) => {
         const bunch = short ? crease(y - 1.305, 0.044) : crease(y - 1.17, 0.07) + 0.6 * crease(y - 1.03, 0.032);
@@ -428,6 +470,42 @@ export default function useStudio({
       });
       mesh(group, sleeveMesh, material);
       clothEdge(group, sleeveMesh, trim, short ? 0.0014 : 0.002, 1);
+      if (!short) clothEdge(group, sleeveMesh, trim, 0.0012, 3);
+      if (turnUp || dress) {
+        const cuff = sleeve[0];
+        mesh(group, loft([
+          { ...cuff, rx: cuff.rx + 0.002, rz: cuff.rz + 0.002 },
+          { ...cuff, y: cuff.y + (turnUp ? 0.019 : 0.014), rx: cuff.rx + (dress ? 0.017 : 0.009), rz: cuff.rz + (dress ? 0.017 : 0.009) },
+        ]), trim);
+      }
+    }
+    if (dress) {
+      const belt = material.clone();
+      belt.color.multiplyScalar(0.65);
+      mesh(group, loft([
+        { y: 1.082, rx: 0.151, rz: 0.116 },
+        { y: 1.104, rx: 0.151, rz: 0.114 },
+      ]), belt);
+      const buckle = new THREE.MeshStandardMaterial({ color: "#c6a274", roughness: 0.32, metalness: 0.72 });
+      const clasp = mesh(group, new THREE.TorusGeometry(0.012, 0.0019, 8, 24), buckle, [0.027, 1.093, 0.117]);
+      clasp.scale.y = 0.73;
+    }
+    if (atelier || turnUp) {
+      const pockets = atelier ? [-0.115, 0.115] : [0.084];
+      for (const center of pockets) {
+        const width = atelier ? 0.078 : 0.063, height = atelier ? 0.084 : 0.058, bottom = atelier ? 1.001 : 1.255;
+        const patch = new THREE.PlaneGeometry(1, 1, 10, 8);
+        const points = patch.getAttribute("position");
+        for (let i = 0; i < points.count; i++) {
+          const u = points.getX(i), v = points.getY(i) + 0.5;
+          const point = clothFront(torsoMesh, center + width * u, bottom + v * height, 0.002 + 0.002 * Math.sin(v * Math.PI) * (1 - 4 * u * u));
+          points.setXYZ(i, point.x, point.y, point.z);
+        }
+        patch.computeVertexNormals();
+        mesh(group, patch, trim);
+        frontSeam(group, torsoMesh, trim, (t) => [center + (t - 0.5) * width, bottom + height], 0.0016);
+      }
+      if (atelier) frontSeam(group, torsoMesh, trim, (t) => [(t - 0.5) * 0.31, 1.378 + 0.018 * Math.abs(t - 0.5)], 0.0016);
     }
     if (item.style === "shirt" || item.style === "jacket") {
       const metal = new THREE.MeshStandardMaterial({
@@ -437,42 +515,35 @@ export default function useStudio({
       });
       line(
         group,
-        [
-          new THREE.Vector3(0, 0.94, 0.131),
-          new THREE.Vector3(0, 1.15, 0.149),
-          new THREE.Vector3(0, 1.36, 0.169),
-          new THREE.Vector3(0, 1.48, 0.09),
-        ],
+        Array.from({ length: 27 }, (_, i) => clothFront(torsoMesh, 0, 0.94 + i * 0.0205, 0.002)),
         trim,
         0.003,
       );
       for (const side of [-1, 1]) {
-        const collar = new THREE.BufferGeometry();
-        collar.setAttribute(
-          "position",
-          new THREE.Float32BufferAttribute(
-            [
-              side * 0.02,
-              1.48,
-              0.092,
-              side * 0.1,
-              1.421,
-              0.13,
-              side * 0.047,
-              1.35,
-              0.169,
-            ],
-            3,
-          ),
-        );
+        if (item.design === "pintuck") {
+          for (const offset of [0.026, 0.039, 0.052])
+            frontSeam(group, torsoMesh, trim, (t) => [side * offset, 1.075 + t * 0.279], 0.0014);
+        }
+        const collar = new THREE.PlaneGeometry(1, 1, 12, 12);
+        const positions = collar.getAttribute("position");
+        const collarPoint = (u: number, t: number) => clothFront(torsoMesh,
+          side * THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.021, 0.093, u), 0.054, t),
+          THREE.MathUtils.lerp(THREE.MathUtils.lerp(1.482, 1.418, u), 1.367, t),
+          0.004 + 0.009 * Math.sin(Math.PI * t * 0.85) + 0.002 * u);
+        for (let i = 0; i < positions.count; i++) {
+          const point = collarPoint(positions.getX(i) + 0.5, positions.getY(i) + 0.5);
+          positions.setXYZ(i, point.x, point.y, point.z);
+        }
         collar.computeVertexNormals();
         mesh(group, collar, trim);
-        if (item.style === "jacket")
+        line(group, Array.from({ length: 15 }, (_, i) => collarPoint(1, i / 14)), trim, 0.0012);
+        if (item.style === "jacket" && !atelier)
           line(
             group,
             [
-              new THREE.Vector3(side * 0.07, 1.08, 0.145),
-              new THREE.Vector3(side * 0.14, 1.16, 0.126),
+              clothFront(torsoMesh, side * 0.07, 1.08, 0.003),
+              clothFront(torsoMesh, side * 0.105, 1.12, 0.003),
+              clothFront(torsoMesh, side * 0.14, 1.16, 0.003),
             ],
             metal,
             0.0025,
@@ -482,7 +553,7 @@ export default function useStudio({
         ellipsoid(
           group,
           metal,
-          [0.008, 1.01 + i * 0.065, 0.15 + (i > 3 ? 0.015 : 0)],
+          clothFront(torsoMesh, 0.008, 1.01 + i * 0.065, 0.005).toArray(),
           [0.0035, 0.0035, 0.002],
         );
     }
@@ -534,13 +605,13 @@ export default function useStudio({
     const hip = 0.169 + female * 0.022;
     const stitch = new THREE.MeshStandardMaterial({
       color:
-        item.id === "jeans"
+        item.id === "jeans" || item.style === "flare"
           ? "#a99d7d"
           : new THREE.Color(item.color).multiplyScalar(0.76),
       roughness: 0.95,
     });
-    if (item.style === "skirt" || item.style === "mini") {
-      const mini = item.style === "mini", hem = mini ? 0.72 : 0.52;
+    if (["skirt", "mini", "wrap"].includes(item.style)) {
+      const mini = item.style === "mini", wrap = item.style === "wrap", hem = mini ? 0.72 : 0.52;
       const geometry = loft([
         { y: hem, rx: mini ? 0.24 : 0.29, rz: mini ? 0.155 : 0.2 },
         { y: (hem + 0.88) / 2, rx: mini ? 0.22 : 0.245, rz: mini ? 0.145 : 0.17 },
@@ -550,10 +621,12 @@ export default function useStudio({
       drape(geometry, (a, y) => {
         const flare = 1 - THREE.MathUtils.smoothstep(y, hem, 0.98);
         const pleat = (mini ? 6 : 12) * a + 0.55 * Math.sin(3 * a) + (y - hem) * 3;
+        if (wrap) return flare * (0.011 * Math.sin(5 * a + y * 5) + 0.009 * Math.cos(3 * a - y * 8));
         return flare * ((mini ? 0.006 : 0.014) * Math.sin(pleat) + 0.004 * Math.cos(3 * a));
       });
       mesh(group, geometry, material);
       clothEdge(group, geometry, stitch, 0.0012, 1);
+      if (wrap) frontSeam(group, geometry, stitch, (t) => [-0.113 + 0.27 * t, 0.535 + 0.44 * t], 0.0022);
     } else {
       const short = item.style === "shorts";
       const legs: THREE.BufferGeometry[] = [];
@@ -577,11 +650,11 @@ export default function useStudio({
           { y: 0.88, rx: 0.091 + female * 0.008, rz: 0.116, x: side * offset },
           { y: 0.99, rx: 0.085, rz: 0.115, x: side * 0.085 },
         ];
-        if (item.style === "wide" || item.style === "cargo") {
+        if (item.style === "wide" || item.style === "cargo" || item.style === "flare") {
           for (const p of profile) {
             const extra =
-              (item.style === "wide" ? 0.039 : 0.022) *
-              (1 - THREE.MathUtils.smoothstep(p.y, 0.65, 0.9));
+              item.style === "flare" ? 0.054 * (1 - THREE.MathUtils.smoothstep(p.y, 0.115, 0.52)) :
+                (item.style === "wide" ? 0.039 : 0.022) * (1 - THREE.MathUtils.smoothstep(p.y, 0.65, 0.9));
             p.rx += extra;
             p.rz += extra * 0.7;
           }
@@ -1047,11 +1120,11 @@ export default function useStudio({
     const dark = new THREE.Color(color).getHSL({ h: 0, s: 0, l: 0 }).l < 0.2;
     return new THREE.MeshPhysicalMaterial({
       color,
-      metalness: dark ? 0.22 : 0.03,
-      roughness: dark ? 0.25 : 0.27,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 1.1,
+      metalness: dark ? 0.1 : 0,
+      roughness: dark ? 0.39 : 0.52,
+      clearcoat: dark ? 0.28 : 0.17,
+      clearcoatRoughness: 0.42,
+      envMapIntensity: 0.8,
     });
   };
 
@@ -1072,18 +1145,22 @@ export default function useStudio({
     if (dressed) {
       const p = geometry.getAttribute("position"),
         keep: number[] = [];
-      const top = garment(character.outfit.Tops).style,
-        bottom = garment(character.outfit.Bottoms).style;
+      const withFabric = (id: string) => {
+        const item = garment(id);
+        return character.fabricOverride ? { ...item, fabric: character.fabricOverride } : item;
+      };
+      const topItem = withFabric(character.outfit.Tops), bottomItem = withFabric(character.outfit.Bottoms);
+      const top = topItem.style, bottom = bottomItem.style, dress = top === "dress";
       const legHem =
-        bottom === "mini"
+        dress ? 0.48 : bottom === "mini"
           ? 0.72
-          : bottom === "skirt"
+          : bottom === "skirt" || bottom === "wrap"
             ? 0.52
             : bottom === "shorts"
               ? 0.62
               : 0;
       const armHem =
-        top === "tank" ? 1.45 : ["tee", "crop"].includes(top) ? 1.247 : 0.985;
+        top === "tank" ? 1.45 : ["tee", "crop", "dress"].includes(top) ? 1.247 : 0.985;
       for (let i = 0; i < p.count; i += 3) {
         const x = Math.abs((p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3),
           y = (p.getY(i) + p.getY(i + 1) + p.getY(i + 2)) / 3,
@@ -1102,8 +1179,8 @@ export default function useStudio({
           keep.push(i, i + 1, i + 2);
       }
       geometry.setIndex(keep);
-      body.add(makeTop(garment(character.outfit.Tops), female, fabrics));
-      body.add(makeBottom(garment(character.outfit.Bottoms), female, fabrics));
+      body.add(makeTop(topItem, female, fabrics));
+      if (!dress) body.add(makeBottom(bottomItem, female, fabrics));
       body.add(makeShoes(garment(character.outfit.Shoes), fabrics));
       body.add(makeAccessory(garment(character.outfit.Accessories)));
     }
@@ -1163,13 +1240,13 @@ export default function useStudio({
     renderer: THREE.WebGLRenderer,
     environment: THREE.Texture,
     fabrics: Fabrics,
+    items: readonly Garment[],
   ) => {
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#edf1fc");
     scene.environment = environment;
-    scene.environmentIntensity = 0.45;
-    scene.add(new THREE.HemisphereLight("#ffffff", "#a5b4ce", 1.6));
-    const key = new THREE.DirectionalLight("#fff7e9", 2.7);
+    scene.environmentIntensity = 0.65;
+    scene.add(new THREE.HemisphereLight("#ffffff", "#b4b1ac", 0.9));
+    const key = new THREE.DirectionalLight("#fff8ef", 2.2);
     key.position.set(-2, 3, 4);
     scene.add(key);
     const camera = new THREE.PerspectiveCamera(32, 1.3, 0.01, 30);
@@ -1179,7 +1256,7 @@ export default function useStudio({
     renderer.setPixelRatio(1);
     renderer.setSize(312, 240, false);
     try {
-      for (const item of clothes) {
+      for (const item of items) {
         if (item.style === "none") continue;
         const model =
           item.category === "Tops"
@@ -1515,10 +1592,10 @@ export default function useStudio({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.9;
     renderer.shadowMap.enabled = !thumbnail;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.setAttribute(
       "aria-label",
-      "Glossy faceless 3D fashion mannequin. Drag to rotate; scroll or pinch to zoom.",
+      "3D fashion fitting preview. Drag to rotate; scroll or pinch to zoom.",
     );
     renderer.domElement.setAttribute("role", "img");
     element.appendChild(renderer.domElement);
@@ -1538,66 +1615,38 @@ export default function useStudio({
       room = new RoomEnvironment();
     const environment = pmrem.fromScene(room, 0.04);
     scene.environment = environment.texture;
-    scene.environmentIntensity = 0.85;
+    scene.environmentIntensity = 0.65;
     room.dispose();
     pmrem.dispose();
-    scene.add(new THREE.HemisphereLight("#ffffff", "#a5b4ce", 1.4));
-    const key = new THREE.DirectionalLight("#fff4e6", 2);
-    key.position.set(-2.5, 4, 3);
+    scene.add(new THREE.HemisphereLight("#ffffff", "#b4b1ac", 0.9));
+    const key = new THREE.DirectionalLight("#fff8ef", 2.2);
+    key.position.set(-2, 5, 3);
+    key.target.position.y = 1;
     key.castShadow = !thumbnail;
     key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.left = -1.3;
     key.shadow.camera.right = 1.3;
-    key.shadow.camera.top = 2.4;
-    key.shadow.camera.bottom = -0.2;
-    key.shadow.normalBias = 0.015;
+    key.shadow.camera.top = 1.7;
+    key.shadow.camera.bottom = -1.7;
+    key.shadow.normalBias = 0.008;
     key.shadow.bias = -0.0003;
     key.shadow.radius = 4;
-    scene.add(key);
-    const rim = new THREE.DirectionalLight("#a6caff", 1.8);
+    scene.add(key, key.target);
+    const rim = new THREE.DirectionalLight("#f5f6ff", 1.5);
     rim.position.set(2, 2.5, -2);
     scene.add(rim);
-    const fill = new THREE.DirectionalLight("#fff8f1", 0.8);
+    const fill = new THREE.DirectionalLight("#ffffff", 0.55);
     fill.position.set(2, 1.5, 3);
     scene.add(fill);
-    // The angled key projects the head past the visible plinth and the old
-    // floor edge. Keep the transparent receiver large enough for its silhouette.
+    // A transparent floor keeps the contact shadow in PNGs without baking in a background.
     const floor = new THREE.Mesh(
       new THREE.CircleGeometry(2.6, 80),
       new THREE.ShadowMaterial({ opacity: 0.17 }),
     );
     floor.rotation.x = -Math.PI / 2;
-    floor.position.y = 0.006;
+    floor.position.y = -0.012;
     floor.receiveShadow = true;
     scene.add(floor);
-    const plinth = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.48, 0.49, 0.045, 96),
-      new THREE.MeshPhysicalMaterial({
-        color: "#e4e8f4",
-        metalness: 0.4,
-        roughness: 0.3,
-        clearcoat: 0.7,
-      }),
-    );
-    plinth.position.y = -0.025;
-    plinth.receiveShadow = true;
-    scene.add(plinth);
-    const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(0.48, 0.003, 12, 96),
-      new THREE.MeshBasicMaterial({ vertexColors: true }),
-    );
-    const haloPositions = halo.geometry.getAttribute("position");
-    const haloColors = new Float32Array(haloPositions.count * 3);
-    const haloColor = new THREE.Color();
-    for (let i = 0; i < haloPositions.count; i++) {
-      const hue = (Math.atan2(haloPositions.getY(i), haloPositions.getX(i)) / (Math.PI * 2) + 1) % 1;
-      haloColor.setHSL(hue, 0.8, 0.65);
-      haloColor.toArray(haloColors, i * 3);
-    }
-    halo.geometry.setAttribute("color", new THREE.BufferAttribute(haloColors, 3));
-    halo.rotation.x = -Math.PI / 2;
-    halo.position.y = -0.001;
-    scene.add(halo);
     const fabrics = Object.fromEntries(
       (["cotton", "knit", "denim", "leather", "hair"] as const).map((kind) => [
         kind,
@@ -1648,7 +1697,7 @@ export default function useStudio({
       catalogTimer = window.setTimeout(() => {
         if (!disposed) {
           catalogCallback.current?.(
-            renderCatalog(renderer, environment.texture, fabrics),
+            renderCatalog(renderer, environment.texture, fabrics, catalogItems),
           );
           invalidate();
         }
@@ -1671,7 +1720,7 @@ export default function useStudio({
       renderer.domElement.remove();
       runtime.current = null;
     };
-  }, [thumbnail]);
+  }, [thumbnail, catalogItems]);
 
   useEffect(() => {
     const current = runtime.current;
@@ -1682,7 +1731,7 @@ export default function useStudio({
     current.model.add(makeMannequin(character, current.fabrics));
     setLoading(false);
     current.invalidate();
-  }, [character, modelSource, thumbnail]);
+  }, [character, modelSource, thumbnail, catalogItems]);
 
   useEffect(() => {
     const current = runtime.current;
@@ -1692,7 +1741,12 @@ export default function useStudio({
     current.model.children.forEach(disposeObject);
     current.model.clear();
     current.invalidate();
-    const loader = new GLTFLoader();
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier((url) => {
+      if (url.startsWith("blob:") || url.startsWith("data:")) return url;
+      throw new Error("External model resources are not supported");
+    });
+    const loader = new GLTFLoader(manager);
     loader
       .parseAsync(modelSource.data, "")
       .then((gltf) => {
@@ -1739,23 +1793,26 @@ export default function useStudio({
     return () => {
       cancelled = true;
     };
-  }, [modelSource, thumbnail]);
+  }, [modelSource, thumbnail, catalogItems]);
 
   useEffect(() => {
     const current = runtime.current;
     if (!current) return;
     current.model.rotation.y = rotation;
-    current.controls.minDistance = portrait ? 0.6 : 2;
-    current.controls.maxDistance = portrait ? 2.5 : 5.8;
-    current.camera.position.set(
-      portrait ? 0.05 : 0.1,
-      portrait ? 1.84 : 1.13,
-      portrait ? 1.7 : 3.95,
-    );
-    current.controls.target.set(0, portrait ? 1.73 : 1.02, 0);
+    current.invalidate();
+  }, [rotation, thumbnail, catalogItems]);
+
+  useEffect(() => {
+    const current = runtime.current;
+    if (!current) return;
+    const { height, distance, rise, min } = framing[view];
+    current.controls.minDistance = min;
+    current.controls.maxDistance = 5.8;
+    current.camera.position.set(0, height + rise, distance);
+    current.controls.target.set(0, height, 0);
     current.controls.update();
     current.invalidate();
-  }, [rotation, portrait]);
+  }, [view, resetCamera, thumbnail, catalogItems]);
 
   return {
     error,
